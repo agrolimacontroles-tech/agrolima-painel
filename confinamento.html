@@ -28,6 +28,7 @@ document.getElementById('mainContent').innerHTML = `
     <button class="stbtn active" id="btnTabLotes" onclick="mostrarAba('lotes')">Lotes</button>
     <button class="stbtn" id="btnTabCocho" onclick="mostrarAba('cocho')">Gado no Cocho</button>
     <button class="stbtn" id="btnTabVolumoso" onclick="mostrarAba('volumoso')">Volumoso</button>
+    <button class="stbtn" id="btnTabDiaria" onclick="mostrarAba('diaria')">Custo da diária</button>
   </div>
 
   <div id="abaLotes">
@@ -146,6 +147,62 @@ document.getElementById('mainContent').innerHTML = `
       </div>
     </div>
   </div>
+
+  <div id="abaDiaria" style="display:none">
+    <div class="card">
+      <div class="cardh"><i class="ti ti-adjustments"></i> Período e rebanho</div>
+      <div class="cardb">
+        <div class="frow cols-3">
+          <div class="fgroup"><label>Custos de</label><input type="date" id="cdDe" value="2026-03-01"></div>
+          <div class="fgroup"><label>até</label><input type="date" id="cdAte" value="2026-11-30"></div>
+          <div class="fgroup"><label>Dias de cocho</label><input type="number" id="cdDias" value="79" step="1"></div>
+          <div class="fgroup"><label>Cabeças</label><input type="number" id="cdCabecas" value="500" step="1"><small id="cdCabecasDica" style="color:var(--text-dim)"></small></div>
+        </div>
+        <p style="font-size:12.5px;color:var(--text-dim);margin:6px 0 0">A ração e as máquinas entram sozinhas: ração vem das vendas da Fábrica de Sal para o Confinamento, máquinas vêm das horas lançadas em Máquinas. O período vale para os dois e para os custos lançados abaixo.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="cardh"><i class="ti ti-calculator"></i> Quanto custou a diária</div>
+      <div class="cardb">
+        <div id="cdMetricas" class="metrics" style="margin-bottom:14px"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Item</th><th style="text-align:right">Total</th><th style="text-align:right">R$ por cabeça por dia</th><th>De onde vem</th></tr></thead>
+            <tbody id="cdTabela"></tbody>
+          </table>
+        </div>
+        <div class="frow cols-3" style="margin-top:14px">
+          <div class="fgroup"><label>Categoria na calculadora</label><input type="text" id="cdCategoria" value="confinamento"></div>
+          <div class="fgroup"><label>&nbsp;</label><button class="btn btn-success" id="btnUsarDiaria"><i class="ti ti-send"></i> Usar este valor na calculadora</button></div>
+        </div>
+        <span id="cdMsg" class="msg" style="display:inline-block"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="cardh"><i class="ti ti-plus"></i> Lançar custo (roça, plantio, sobra de silo...)</div>
+      <div class="cardb">
+        <div class="frow cols-3">
+          <div class="fgroup"><label>Data</label><input type="date" id="ccData"></div>
+          <div class="fgroup"><label>Descrição</label><input type="text" id="ccDescricao" placeholder="Custo fixo da roça"></div>
+          <div class="fgroup"><label>Valor (R$) <small style="color:var(--text-dim)">— negativo abate o custo</small></label><input type="number" id="ccValor" step="0.01"></div>
+          <div class="fgroup full"><label>Observação</label><input type="text" id="ccObs"></div>
+        </div>
+        <button class="btn btn-primary" id="btnAddCusto"><i class="ti ti-check"></i> Lançar</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="cardh">Custos lançados</div>
+      <div class="cardb table-wrap">
+        <table>
+          <thead><tr><th>Data</th><th>Descrição</th><th style="text-align:right">Valor</th><th>Observação</th><th></th></tr></thead>
+          <tbody id="tbodyCustos"><tr class="empty-row"><td colspan="5"><span class="spinner"></span></td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
 `;
 
 let LOTES_CADASTRO = [], ENTRADAS = [], SAIDAS = [], VOLUMOSOS = [], MOVIMENTOS_VOLUMOSO = [];
@@ -154,10 +211,11 @@ function hojeISO() { return new Date().toISOString().slice(0, 10); }
 function fmtData(d) { return d ? new Date(d + 'T00:00:00').toLocaleDateString('pt-BR') : '—'; }
 
 function mostrarAba(aba) {
-  ['lotes', 'cocho', 'volumoso'].forEach(a => {
+  ['lotes', 'cocho', 'volumoso', 'diaria'].forEach(a => {
     document.getElementById('aba' + a[0].toUpperCase() + a.slice(1)).style.display = a === aba ? '' : 'none';
     document.getElementById('btnTab' + a[0].toUpperCase() + a.slice(1)).classList.toggle('active', a === aba);
   });
+  if (aba === 'diaria') carregarDiaria();
 }
 
 async function carregarBase() {
@@ -183,6 +241,8 @@ async function carregarBase() {
   renderLotesCadastro();
   renderCocho();
   renderVolumoso();
+
+  document.getElementById('ccData').value = hojeISO();
 
   const abaUrl = new URLSearchParams(location.search).get('aba');
   if (abaUrl) mostrarAba(abaUrl);
@@ -373,6 +433,114 @@ function renderVolumoso() {
       </tr>
     `).join('');
 }
+
+// ---------- Custo da diária ----------
+let CUSTOS_MANUAIS = [], RACAO_CONF = [], USOS_CONF = [], EMPRESA_CONF_ID = null;
+const fmtR = n => formatarMoeda(n);
+
+try {   // lembra período/dias/cabeças deste navegador (só comodidade)
+  const salvo = JSON.parse(localStorage.getItem('cdParametros') || 'null');
+  if (salvo) ['cdDe', 'cdAte', 'cdDias', 'cdCabecas', 'cdCategoria'].forEach(id => { if (salvo[id]) document.getElementById(id).value = salvo[id]; });
+} catch (e) { }
+
+async function carregarDiaria() {
+  const { data: empresas } = await supabaseClient.from('empresas').select('id, nome');
+  EMPRESA_CONF_ID = ((empresas || []).find(e => /confinamento/i.test(e.nome)) || {}).id;
+  if (!EMPRESA_CONF_ID) return;
+  [CUSTOS_MANUAIS, RACAO_CONF, USOS_CONF] = await Promise.all([
+    buscarPaginado(() => supabaseClient.from('confinamento_custos').select('*').order('data', { ascending: false })),
+    buscarPaginado(() => supabaseClient.from('sal_vendas').select('data, produto, quantidade, valor').eq('empresa_compradora_id', EMPRESA_CONF_ID)),
+    buscarPaginado(() => supabaseClient.from('uso_maquina').select('data, horas_trabalhadas, horimetro_inicial, horimetro_final, valor_hora').eq('empresa_beneficiada_id', EMPRESA_CONF_ID)),
+  ]);
+  const noCocho = ENTRADAS.reduce((t, e) => t + Number(e.quantidade_entrada || 0), 0) - SAIDAS.reduce((t, x) => t + Number(x.quantidade || 0), 0);
+  document.getElementById('cdCabecasDica').textContent = `No cocho agora (lotes cadastrados): ${noCocho}`;
+  renderDiaria();
+}
+
+['cdDe', 'cdAte', 'cdDias', 'cdCabecas'].forEach(id => document.getElementById(id).addEventListener('input', () => {
+  try { localStorage.setItem('cdParametros', JSON.stringify(Object.fromEntries(['cdDe', 'cdAte', 'cdDias', 'cdCabecas', 'cdCategoria'].map(i => [i, document.getElementById(i).value])))); } catch (e) { }
+  renderDiaria();
+}));
+
+function renderDiaria() {
+  const de = document.getElementById('cdDe').value, ate = document.getElementById('cdAte').value;
+  const dias = parseFloat(document.getElementById('cdDias').value), cab = parseFloat(document.getElementById('cdCabecas').value);
+  const dentro = d => (!de || d >= de) && (!ate || d <= ate);
+
+  const racao = RACAO_CONF.filter(v => dentro(v.data));
+  const kgRacao = racao.reduce((t, v) => t + Number(v.quantidade || 0), 0);
+  const vRacao = racao.reduce((t, v) => t + Number(v.valor || 0), 0);
+  const usos = USOS_CONF.filter(u => dentro(u.data));
+  const hMaq = usos.reduce((t, u) => t + (Number(u.horas_trabalhadas ?? (u.horimetro_final - u.horimetro_inicial)) || 0), 0);
+  const vMaq = usos.reduce((t, u) => t + (Number(u.horas_trabalhadas ?? (u.horimetro_final - u.horimetro_inicial)) || 0) * Number(u.valor_hora ?? 120), 0);
+  const manuais = CUSTOS_MANUAIS.filter(c => dentro(c.data));
+
+  const total = vRacao + vMaq + manuais.reduce((t, c) => t + Number(c.valor), 0);
+  const ok = dias > 0 && cab > 0;
+  const porCab = v => ok ? fmtR(v / dias / cab) : '—';
+
+  const linhas = [
+    ['Ração', vRacao, `Vendas da Fábrica de Sal ao Confinamento · ${fmtKg(kgRacao)}`],
+    ['Máquinas (horas de trator)', vMaq, `Uso diário de Máquinas · ${hMaq.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`],
+    ...manuais.slice().sort((a, b) => a.data.localeCompare(b.data)).map(c => [c.descricao, Number(c.valor), 'Custo lançado aqui embaixo']),
+  ];
+  document.getElementById('cdTabela').innerHTML = linhas.map(([nome, v, origem]) =>
+    `<tr><td>${esc(nome)}</td><td style="text-align:right;${v < 0 ? 'color:var(--success)' : ''}">${fmtR(v)}</td><td style="text-align:right">${porCab(v)}</td><td style="color:var(--text-dim);font-size:12.5px">${esc(origem)}</td></tr>`).join('')
+    + `<tr style="font-weight:700"><td>Total do confinamento</td><td style="text-align:right">${fmtR(total)}</td><td style="text-align:right">${porCab(total)}</td><td></td></tr>`;
+
+  document.getElementById('cdMetricas').innerHTML = `
+    <div class="metric"><div class="micon bg-warning"><i class="ti ti-receipt"></i></div><div><div class="mlabel">Custo total</div><div class="mval">${fmtR(total)}</div></div></div>
+    <div class="metric"><div class="micon bg-success"><i class="ti ti-calendar-event"></i></div><div><div class="mlabel">Custo da diária (por cabeça)</div><div class="mval">${porCab(total)}</div></div></div>
+    <div class="metric"><div class="micon bg-info"><i class="ti ti-cow"></i></div><div><div class="mlabel">${ok ? `${cab} cabeças · ${dias} dias` : 'Preencha dias e cabeças'}</div><div class="mval">${ok ? fmtR(total / dias) + ' por dia' : '—'}</div></div></div>`;
+
+  document.getElementById('tbodyCustos').innerHTML = CUSTOS_MANUAIS.length === 0
+    ? '<tr class="empty-row"><td colspan="5">Nenhum custo lançado.</td></tr>'
+    : CUSTOS_MANUAIS.map(c => `
+      <tr>
+        <td>${fmtData(c.data)}</td><td>${esc(c.descricao)}</td>
+        <td style="text-align:right;${Number(c.valor) < 0 ? 'color:var(--success)' : ''}">${fmtR(c.valor)} <button class="btn btn-secondary" style="padding:2px 6px" title="Alterar valor" onclick="editarCustoDiaria(${c.id}, ${c.valor})"><i class="ti ti-pencil"></i></button></td>
+        <td>${esc(c.observacao || '')}</td>
+        <td><button class="btn btn-danger" style="padding:4px 10px" onclick="excluirCustoDiaria(${c.id})"><i class="ti ti-trash"></i></button></td>
+      </tr>`).join('');
+  window._diariaAtual = ok ? total / dias / cab : null;
+}
+
+function esc(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function fmtKg(n) { return Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + ' kg'; }
+
+document.getElementById('btnAddCusto').addEventListener('click', async () => {
+  const data = document.getElementById('ccData').value;
+  const descricao = document.getElementById('ccDescricao').value.trim();
+  const valor = parseFloat(document.getElementById('ccValor').value);
+  if (!data || !descricao || isNaN(valor)) return;
+  await supabaseClient.from('confinamento_custos').insert({ data, descricao, valor, observacao: document.getElementById('ccObs').value.trim() || null });
+  ['ccDescricao', 'ccValor', 'ccObs'].forEach(id => document.getElementById(id).value = '');
+  carregarDiaria();
+});
+async function editarCustoDiaria(id, atual) {
+  const v = prompt('Novo valor (R$):', String(atual).replace('.', ','));
+  if (v === null) return;
+  const n = parseFloat(v.replace(/\./g, '').replace(',', '.'));
+  if (isNaN(n)) return;
+  await supabaseClient.from('confinamento_custos').update({ valor: n }).eq('id', id);
+  carregarDiaria();
+}
+async function excluirCustoDiaria(id) {
+  if (!confirm('Excluir este custo?')) return;
+  await supabaseClient.from('confinamento_custos').delete().eq('id', id);
+  carregarDiaria();
+}
+
+document.getElementById('btnUsarDiaria').addEventListener('click', async () => {
+  const msg = document.getElementById('cdMsg');
+  const categoria = document.getElementById('cdCategoria').value.trim();
+  if (window._diariaAtual == null || !categoria || !EMPRESA_CONF_ID) { msg.textContent = 'Preencha dias, cabeças e categoria.'; msg.className = 'msg error'; return; }
+  const custo = Math.round(window._diariaAtual * 100) / 100;
+  if (!confirm(`Gravar R$ ${custo.toFixed(2).replace('.', ',')} por cabeça por dia na categoria "${categoria}" da calculadora, valendo a partir de hoje?`)) return;
+  const { error } = await supabaseClient.from('parametros_custo_diario').insert({ empresa_id: EMPRESA_CONF_ID, categoria, custo_dia_cabeca: custo, vigente_desde: hojeISO() });
+  msg.textContent = error ? 'Erro: ' + error.message : 'Gravado na calculadora.';
+  msg.className = error ? 'msg error' : 'msg success';
+});
 
 carregarBase();
 </script>

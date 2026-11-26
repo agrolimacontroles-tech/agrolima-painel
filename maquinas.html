@@ -65,6 +65,7 @@ document.getElementById('mainContent').innerHTML = `
     <button class="stbtn" id="btnTabManutencao" onclick="mostrarAba('manutencao')">Manutenção</button>
     <button class="stbtn" id="btnTabOperadores" onclick="mostrarAba('operadores')">Operadores</button>
     <button class="stbtn" id="btnTabRelatorio" onclick="mostrarAba('relatorio')">Relatório</button>
+    <button class="stbtn" id="btnTabMeses" onclick="mostrarAba('meses')">Mês a mês</button>
   </div>
 
   <div id="abaUso">
@@ -279,6 +280,25 @@ document.getElementById('mainContent').innerHTML = `
       <div class="cardb"><canvas id="chartMaquinas" height="90"></canvas></div>
     </div>
   </div>
+
+  <div id="abaMeses" style="display:none">
+    <div class="pagehead">
+      <div class="pagetitle" style="font-size:16px">Horas e valor por máquina, mês a mês</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <select id="mesesEmpresa"></select>
+        <select id="mesesAno"></select>
+      </div>
+    </div>
+    <div class="card">
+      <div class="cardh"><i class="ti ti-clock-hour-4"></i> Horas trabalhadas</div>
+      <div class="cardb table-wrap" id="matrizHoras"></div>
+    </div>
+    <div class="card">
+      <div class="cardh"><i class="ti ti-cash"></i> Valor (R$) — horas × valor da hora</div>
+      <div class="cardb table-wrap" id="matrizValor"></div>
+    </div>
+    <p style="font-size:12px;color:var(--text-dim)">Meses lançados como "Total do mês" (sem detalhe por dia) entram aqui com as horas calculadas pelo valor ÷ R$ 120.</p>
+  </div>
 `;
 
 let EMPRESAS = [];
@@ -295,12 +315,13 @@ function valorOperador(u) { return u.operador_id ? horasDe(u) * Number(u.valor_h
 function fimDoMes(mes) { const d = new Date(mes + '-01T00:00:00'); return new Date(d.getFullYear(), d.getMonth() + 1, 0, 12).toISOString().slice(0, 10); }
 
 function mostrarAba(aba) {
-  ['uso', 'abastecimento', 'manutencao', 'operadores', 'relatorio'].forEach(a => {
+  ['uso', 'abastecimento', 'manutencao', 'operadores', 'relatorio', 'meses'].forEach(a => {
     document.getElementById('aba' + a[0].toUpperCase() + a.slice(1)).style.display = a === aba ? '' : 'none';
     document.getElementById('btnTab' + a[0].toUpperCase() + a.slice(1)).classList.toggle('active', a === aba);
   });
   if (aba === 'relatorio') carregarRelatorio();
   if (aba === 'operadores') carregarOperadores();
+  if (aba === 'meses') carregarMeses();
 }
 
 async function carregarBase() {
@@ -794,6 +815,50 @@ function iconeMaquinaSvg(tipo) {
     </svg>`;
   }
   return `<i class="ti ti-tool" style="font-size:44px"></i>`;
+}
+
+const MESES_ABREV = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+let USOS_MESES = [];
+let MESES_INICIADO = false;
+
+async function carregarMeses() {
+  USOS_MESES = await buscarPaginado(() => supabaseClient.from('uso_maquina').select('maquina_id, empresa_beneficiada_id, data, horas_trabalhadas, horimetro_inicial, horimetro_final, valor_hora').order('data'));
+  if (!MESES_INICIADO) {
+    MESES_INICIADO = true;
+    const selE = document.getElementById('mesesEmpresa');
+    selE.innerHTML = '<option value="">Todas as empresas</option>' + EMPRESAS.filter(e => USOS_MESES.some(u => u.empresa_beneficiada_id === e.id)).map(e => `<option value="${e.id}">${e.nome}</option>`).join('');
+    const anos = [...new Set(USOS_MESES.map(u => u.data.slice(0, 4)).concat([hojeISO().slice(0, 4)]))].sort().reverse();
+    document.getElementById('mesesAno').innerHTML = anos.map(a => `<option>${a}</option>`).join('');
+    // Confinamento é o uso mais comum nesta visão
+    const conf = EMPRESAS.find(e => /confinamento/i.test(e.nome));
+    if (conf && USOS_MESES.some(u => u.empresa_beneficiada_id === conf.id)) selE.value = conf.id;
+    selE.addEventListener('change', renderMeses);
+    document.getElementById('mesesAno').addEventListener('change', renderMeses);
+  }
+  renderMeses();
+}
+
+function renderMeses() {
+  const ano = document.getElementById('mesesAno').value;
+  const emp = document.getElementById('mesesEmpresa').value;
+  const usos = USOS_MESES.filter(u => u.data.slice(0, 4) === ano && (!emp || String(u.empresa_beneficiada_id) === emp));
+  const soma = (arr, f) => arr.reduce((t, u) => t + f(u), 0);
+  const horas = u => horasDe(u), valor = u => valorMaquina(u);
+  const deMes = (arr, m) => arr.filter(u => Number(u.data.slice(5, 7)) === m + 1);
+  const num = n => n ? Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' h' : '<span style="color:var(--text-dim)">—</span>';
+  const din = n => n ? formatarMoeda(n) : '<span style="color:var(--text-dim)">—</span>';
+  const maqs = MAQUINAS.filter(m => usos.some(u => u.maquina_id === m.id));
+  function tabela(f, fmt) {
+    if (maqs.length === 0) return '<div style="padding:14px;text-align:center;color:var(--text-dim)">Nenhum uso em ' + ano + ' para esta escolha.</div>';
+    const linhas = maqs.map(m => {
+      const us = usos.filter(u => u.maquina_id === m.id);
+      return `<tr><td>${m.nome}</td>${MESES_ABREV.map((_, i) => `<td style="text-align:right">${fmt(soma(deMes(us, i), f))}</td>`).join('')}<td style="text-align:right;font-weight:600">${fmt(soma(us, f))}</td></tr>`;
+    }).join('');
+    return `<table><thead><tr><th>Máquina</th>${MESES_ABREV.map(m => `<th style="text-align:right">${m}</th>`).join('')}<th style="text-align:right">Ano</th></tr></thead>
+      <tbody>${linhas}<tr style="font-weight:600"><td>Total</td>${MESES_ABREV.map((_, i) => `<td style="text-align:right">${fmt(soma(deMes(usos, i), f))}</td>`).join('')}<td style="text-align:right">${fmt(soma(usos, f))}</td></tr></tbody></table>`;
+  }
+  document.getElementById('matrizHoras').innerHTML = tabela(horas, num);
+  document.getElementById('matrizValor').innerHTML = tabela(valor, din);
 }
 
 async function carregarRelatorio() {

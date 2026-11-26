@@ -128,24 +128,78 @@ document.getElementById('mainContent').innerHTML = `
 
   <div id="abaVendas" style="display:none">
     <div class="card">
-      <div class="cardh"><i class="ti ti-plus"></i> Nova venda</div>
+      <div class="cardh"><i class="ti ti-plus"></i> Nova venda de produto pronto</div>
       <div class="cardb">
         <div class="frow cols-3">
           <div class="fgroup"><label>Data</label><input type="date" id="qvData"></div>
-          <div class="fgroup"><label>Produto</label><input type="text" id="qvProduto"></div>
+          <div class="fgroup"><label>Produto</label><select id="qvProduto"></select></div>
           <div class="fgroup"><label>Empresa compradora</label><select id="qvEmpresa"></select></div>
-          <div class="fgroup"><label>Quantidade</label><input type="number" id="qvQuantidade" step="0.01"></div>
-          <div class="fgroup"><label>Valor</label><input type="number" id="qvValor" step="0.01"></div>
+          <div class="fgroup"><label>Fazenda de destino</label><select id="qvFazenda"></select></div>
+          <div class="fgroup"><label>Quantidade (kg)</label><input type="number" id="qvQuantidade" step="0.01"></div>
+          <div class="fgroup"><label>Preço por kg (R$)</label><input type="number" id="qvPreco" step="0.01"></div>
+          <div class="fgroup"><label>Valor total (R$) <small style="color:var(--text-muted)">— calcula sozinho</small></label><input type="number" id="qvValor" step="0.01"></div>
+          <div class="fgroup" style="grid-column: span 2"><label>Observação</label><input type="text" id="qvObs"></div>
         </div>
         <button class="btn btn-primary" id="btnAddVenda"><i class="ti ti-check"></i> Salvar venda</button>
       </div>
     </div>
+
     <div class="card">
+      <div class="cardh" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <span><i class="ti ti-chart-bar"></i> Resumo do mês</span>
+        <input type="month" id="filtroMesVendas" style="margin-left:auto">
+      </div>
+      <div class="cardb">
+        <div id="resumoMetricas" class="metrics" style="margin-bottom:14px"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Produto</th><th style="text-align:right">Produzido</th><th style="text-align:right">Saiu (vendido)</th><th style="text-align:right">Preço médio/kg</th><th style="text-align:right">Valor</th></tr></thead>
+            <tbody id="tbodyResumoProduto"></tbody>
+          </table>
+        </div>
+        <h4 style="margin:18px 0 6px;font-size:13px">Para quem e para onde foi</h4>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Empresa</th><th>Fazenda</th><th>Produto</th><th style="text-align:right">Quantidade</th><th style="text-align:right">Valor</th></tr></thead>
+            <tbody id="tbodyResumoDestino"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="cardh" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <span><i class="ti ti-calendar-stats"></i> Ano mês a mês (R$ vendido)</span>
+        <select id="filtroAnoVendas" style="margin-left:auto"></select>
+      </div>
+      <div class="cardb table-wrap" id="matrizAnoVendas"></div>
+    </div>
+
+    <div class="card">
+      <div class="cardh"><i class="ti ti-list"></i> Vendas do mês</div>
       <div class="cardb table-wrap">
         <table>
-          <thead><tr><th>Data</th><th>Produto</th><th>Empresa</th><th style="text-align:right">Quantidade</th><th style="text-align:right">Valor</th><th></th></tr></thead>
-          <tbody id="tbodyVendas"><tr class="empty-row"><td colspan="6"><span class="spinner"></span></td></tr></tbody>
+          <thead><tr><th>Data</th><th>Produto</th><th>Empresa</th><th>Fazenda</th><th style="text-align:right">Quantidade</th><th style="text-align:right">Preço/kg</th><th style="text-align:right">Valor</th><th></th></tr></thead>
+          <tbody id="tbodyVendas"><tr class="empty-row"><td colspan="8"><span class="spinner"></span></td></tr></tbody>
         </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="cardh"><i class="ti ti-currency-real"></i> Preços dos produtos (por kg)</div>
+      <div class="cardb">
+        <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 10px">O preço daqui aparece sozinho na venda. Mudar o preço não altera as vendas já lançadas.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Produto</th><th>Preço por kg</th><th>Quem normalmente compra</th><th></th></tr></thead>
+            <tbody id="tbodyPrecos"></tbody>
+          </table>
+        </div>
+        <div class="frow cols-3" style="margin-top:12px">
+          <div class="fgroup"><label>Novo produto</label><input type="text" id="npProduto"></div>
+          <div class="fgroup"><label>Preço por kg (R$)</label><input type="number" id="npPreco" step="0.01"></div>
+          <div class="fgroup"><label>&nbsp;</label><button class="btn btn-secondary" id="btnNovoPreco"><i class="ti ti-plus"></i> Adicionar produto</button></div>
+        </div>
       </div>
     </div>
   </div>
@@ -205,6 +259,7 @@ function mostrarAba(aba) {
 }
 
 let EMPRESAS = [];
+const FAZENDAS_DESTINO = ['Buriti', 'Canaã', 'Cipó', 'Carrapato'];
 let FABRICA_SAL_ID = null;
 let INSUMOS = [];
 let ESTOQUE_MAP = new Map(); // insumo_id -> quantidade_atual
@@ -221,6 +276,7 @@ async function carregarBase() {
   FABRICA_SAL_ID = (EMPRESAS.find(e => /fábrica de sal/i.test(e.nome)) || {}).id;
   const opcoesFazendas = EMPRESAS.filter(e => e.tem_rebanho).map(e => `<option value="${e.id}">${e.nome}</option>`).join('');
   document.getElementById('qvEmpresa').innerHTML = opcoesFazendas;
+  document.getElementById('qvFazenda').innerHTML = '<option value="">—</option>' + FAZENDAS_DESTINO.map(f => `<option>${f}</option>`).join('');
 
   ['qpData', 'qvData', 'qeData'].forEach(id => document.getElementById(id).value = hojeISO());
 
@@ -233,6 +289,8 @@ async function carregarBase() {
 
   carregarFormulas();
   carregarProducoes();
+  await carregarPrecos();
+  document.getElementById('filtroMesVendas').value = hojeISO().slice(0, 7);
   carregarVendas();
   carregarEstoque();
 
@@ -723,31 +781,170 @@ async function excluirProducao(id) {
 }
 
 // ---------- Vendas ----------
+let PRECOS = [];          // [{produto, preco_kg, empresa_padrao_id}]
+let VENDAS = [];
+let PRODUCOES_SAL = [];
+const MESES_ABREV = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
+function escAttr(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function normProd(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); }
+function fmtKg(n) { return Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + ' kg'; }
+function fmtPreco(n) { return 'R$ ' + Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function dataBR(iso) { return new Date(iso + 'T00:00:00').toLocaleDateString('pt-BR'); }
+
+async function carregarPrecos() {
+  const { data } = await supabaseClient.from('sal_precos').select('*').order('produto');
+  PRECOS = data || [];
+  const sel = document.getElementById('qvProduto');
+  const atual = sel.value;
+  sel.innerHTML = PRECOS.map((p, i) => `<option value="${i}">${escAttr(p.produto)}</option>`).join('');
+  if (atual !== '' && PRECOS[Number(atual)]) sel.value = atual;
+  const opcoesEmp = (sel_id) => '<option value="">—</option>' + EMPRESAS.filter(e => e.tem_rebanho).map(e => `<option value="${e.id}" ${e.id === sel_id ? 'selected' : ''}>${escAttr(e.nome)}</option>`).join('');
+  document.getElementById('tbodyPrecos').innerHTML = PRECOS.map((p, i) => `
+    <tr>
+      <td>${escAttr(p.produto)}</td>
+      <td><input type="number" step="0.01" id="prPreco${i}" value="${p.preco_kg}" style="width:110px"></td>
+      <td><select id="prEmp${i}">${opcoesEmp(p.empresa_padrao_id)}</select></td>
+      <td><button class="btn btn-secondary" style="padding:4px 10px" onclick="salvarPreco(${i})"><i class="ti ti-device-floppy"></i> Salvar</button></td>
+    </tr>`).join('');
+  aplicarProdutoSelecionado();
+}
+
+function aplicarProdutoSelecionado() {
+  const p = PRECOS[Number(document.getElementById('qvProduto').value)];
+  if (!p) return;
+  document.getElementById('qvPreco').value = p.preco_kg;
+  if (p.empresa_padrao_id) document.getElementById('qvEmpresa').value = p.empresa_padrao_id;
+  recalcularValorVenda();
+}
+function recalcularValorVenda() {
+  const q = parseFloat(document.getElementById('qvQuantidade').value), pr = parseFloat(document.getElementById('qvPreco').value);
+  document.getElementById('qvValor').value = (isNaN(q) || isNaN(pr)) ? '' : (Math.round(q * pr * 100) / 100).toFixed(2);
+}
+document.getElementById('qvProduto').addEventListener('change', aplicarProdutoSelecionado);
+document.getElementById('qvQuantidade').addEventListener('input', recalcularValorVenda);
+document.getElementById('qvPreco').addEventListener('input', recalcularValorVenda);
+
+async function salvarPreco(i) {
+  const p = PRECOS[i];
+  const preco_kg = parseFloat(document.getElementById('prPreco' + i).value);
+  if (isNaN(preco_kg)) return;
+  const emp = document.getElementById('prEmp' + i).value;
+  await supabaseClient.from('sal_precos').update({ preco_kg, empresa_padrao_id: emp ? Number(emp) : null, atualizado_em: new Date().toISOString() }).eq('produto', p.produto);
+  await carregarPrecos();
+}
+document.getElementById('btnNovoPreco').addEventListener('click', async () => {
+  const produto = document.getElementById('npProduto').value.trim();
+  const preco_kg = parseFloat(document.getElementById('npPreco').value);
+  if (!produto || isNaN(preco_kg)) return;
+  await supabaseClient.from('sal_precos').insert({ produto, preco_kg });
+  ['npProduto', 'npPreco'].forEach(id => document.getElementById(id).value = '');
+  await carregarPrecos();
+});
+
 document.getElementById('btnAddVenda').addEventListener('click', async () => {
   const data = document.getElementById('qvData').value;
-  const produto = document.getElementById('qvProduto').value.trim();
+  const prod = PRECOS[Number(document.getElementById('qvProduto').value)];
   const empresa_compradora_id = Number(document.getElementById('qvEmpresa').value);
   const quantidade = parseFloat(document.getElementById('qvQuantidade').value);
-  const valor = parseFloat(document.getElementById('qvValor').value);
-  if (!data || !produto || !empresa_compradora_id || isNaN(quantidade) || isNaN(valor)) return;
-  await supabaseClient.from('sal_vendas').insert({ data, produto, empresa_compradora_id, quantidade, valor });
-  ['qvProduto', 'qvQuantidade', 'qvValor'].forEach(id => document.getElementById(id).value = '');
+  const preco_kg = parseFloat(document.getElementById('qvPreco').value);
+  let valor = parseFloat(document.getElementById('qvValor').value);
+  if (isNaN(valor) && !isNaN(quantidade) && !isNaN(preco_kg)) valor = Math.round(quantidade * preco_kg * 100) / 100;
+  if (!data || !prod || !empresa_compradora_id || isNaN(quantidade) || isNaN(valor)) return;
+  await supabaseClient.from('sal_vendas').insert({
+    data, produto: prod.produto, empresa_compradora_id, quantidade, valor,
+    preco_kg: isNaN(preco_kg) ? null : preco_kg,
+    fazenda_destino: document.getElementById('qvFazenda').value || null,
+    observacao: document.getElementById('qvObs').value.trim() || null,
+  });
+  ['qvQuantidade', 'qvValor', 'qvObs'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('filtroMesVendas').value = data.slice(0, 7);
   carregarVendas();
 });
 
 async function carregarVendas() {
-  const data = await buscarPaginado(() => supabaseClient.from('sal_vendas').select('*').order('data', { ascending: false }));
-  document.getElementById('tbodyVendas').innerHTML = data.length === 0
-    ? '<tr class="empty-row"><td colspan="6">Nenhuma venda registrada.</td></tr>'
-    : data.map(v => `
-      <tr>
-        <td>${new Date(v.data + 'T00:00:00').toLocaleDateString('pt-BR')}</td><td>${v.produto}</td><td>${nomeEmpresa(v.empresa_compradora_id)}</td>
-        <td style="text-align:right">${v.quantidade}</td><td style="text-align:right">${formatarMoeda(v.valor)}</td>
-        <td><button class="btn btn-danger" style="padding:4px 10px" onclick="excluirVenda(${v.id})"><i class="ti ti-trash"></i></button></td>
-      </tr>
-    `).join('');
+  [VENDAS, PRODUCOES_SAL] = await Promise.all([
+    buscarPaginado(() => supabaseClient.from('sal_vendas').select('*').order('data', { ascending: false })),
+    buscarPaginado(() => supabaseClient.from('sal_producoes').select('data, produto, lote_kg').order('data', { ascending: false })),
+  ]);
+  const anos = [...new Set(VENDAS.map(v => v.data.slice(0, 4)).concat([hojeISO().slice(0, 4)]))].sort().reverse();
+  const selAno = document.getElementById('filtroAnoVendas');
+  const anoAtual = selAno.value;
+  selAno.innerHTML = anos.map(a => `<option>${a}</option>`).join('');
+  if (anoAtual && anos.includes(anoAtual)) selAno.value = anoAtual;
+  renderVendas();
 }
-async function excluirVenda(id) { await supabaseClient.from('sal_vendas').delete().eq('id', id); carregarVendas(); }
+document.getElementById('filtroMesVendas').addEventListener('change', renderVendas);
+document.getElementById('filtroAnoVendas').addEventListener('change', renderMatrizAno);
+
+function renderVendas() {
+  const mes = document.getElementById('filtroMesVendas').value || hojeISO().slice(0, 7);
+  const doMes = VENDAS.filter(v => v.data.slice(0, 7) === mes);
+  const soma = (arr, k) => arr.reduce((t, x) => t + Number(x[k] || 0), 0);
+
+  // resumo por produto: produzido x saiu
+  const produzidoMes = PRODUCOES_SAL.filter(p => p.data.slice(0, 7) === mes);
+  const nomes = new Map();   // normalizado -> nome de exibição
+  PRECOS.forEach(p => nomes.set(normProd(p.produto), p.produto));
+  doMes.concat(produzidoMes).forEach(x => { if (!nomes.has(normProd(x.produto))) nomes.set(normProd(x.produto), x.produto); });
+  const linhasProd = [...nomes.entries()].map(([k, nome]) => {
+    const vs = doMes.filter(v => normProd(v.produto) === k), ps = produzidoMes.filter(p => normProd(p.produto) === k);
+    return { nome, produzido: soma(ps, 'lote_kg'), kg: soma(vs, 'quantidade'), valor: soma(vs, 'valor') };
+  }).filter(l => l.produzido || l.kg);
+  document.getElementById('resumoMetricas').innerHTML = `
+    <div class="metric"><div class="micon bg-success"><i class="ti ti-cash"></i></div><div><div class="mlabel">Vendido no mês</div><div class="mval">${formatarMoeda(soma(doMes, 'valor'))}</div></div></div>
+    <div class="metric"><div class="micon bg-info"><i class="ti ti-scale"></i></div><div><div class="mlabel">Saiu da fábrica</div><div class="mval">${fmtKg(soma(doMes, 'quantidade'))}</div></div></div>
+    <div class="metric"><div class="micon bg-warning"><i class="ti ti-building-factory-2"></i></div><div><div class="mlabel">Produzido (lançado)</div><div class="mval">${fmtKg(soma(produzidoMes, 'lote_kg'))}</div></div></div>`;
+  document.getElementById('tbodyResumoProduto').innerHTML = linhasProd.length === 0
+    ? '<tr class="empty-row"><td colspan="5">Nada neste mês.</td></tr>'
+    : linhasProd.map(l => `<tr><td>${escAttr(l.nome)}</td><td style="text-align:right">${l.produzido ? fmtKg(l.produzido) : '—'}</td><td style="text-align:right">${fmtKg(l.kg)}</td><td style="text-align:right">${l.kg ? fmtPreco(l.valor / l.kg) : '—'}</td><td style="text-align:right">${formatarMoeda(l.valor)}</td></tr>`).join('')
+      + `<tr style="font-weight:600"><td>Total</td><td style="text-align:right">${fmtKg(soma(linhasProd, 'produzido'))}</td><td style="text-align:right">${fmtKg(soma(linhasProd, 'kg'))}</td><td></td><td style="text-align:right">${formatarMoeda(soma(linhasProd, 'valor'))}</td></tr>`;
+
+  // para quem e para onde
+  const grupos = new Map();
+  doMes.forEach(v => {
+    const k = [v.empresa_compradora_id, v.fazenda_destino || '', v.produto].join('|');
+    if (!grupos.has(k)) grupos.set(k, { emp: v.empresa_compradora_id, faz: v.fazenda_destino, produto: v.produto, kg: 0, valor: 0 });
+    const g = grupos.get(k); g.kg += Number(v.quantidade || 0); g.valor += Number(v.valor || 0);
+  });
+  const dest = [...grupos.values()].sort((a, b) => nomeEmpresa(a.emp).localeCompare(nomeEmpresa(b.emp)) || (a.faz || '').localeCompare(b.faz || '') || a.produto.localeCompare(b.produto));
+  document.getElementById('tbodyResumoDestino').innerHTML = dest.length === 0
+    ? '<tr class="empty-row"><td colspan="5">Nenhuma venda neste mês.</td></tr>'
+    : dest.map(g => `<tr><td>${escAttr(nomeEmpresa(g.emp))}</td><td>${g.faz ? escAttr(g.faz) : '—'}</td><td>${escAttr(g.produto)}</td><td style="text-align:right">${fmtKg(g.kg)}</td><td style="text-align:right">${formatarMoeda(g.valor)}</td></tr>`).join('');
+
+  // lista do mês
+  document.getElementById('tbodyVendas').innerHTML = doMes.length === 0
+    ? '<tr class="empty-row"><td colspan="8">Nenhuma venda neste mês.</td></tr>'
+    : doMes.map(v => `
+      <tr>
+        <td>${dataBR(v.data)}</td><td>${escAttr(v.produto)}</td><td>${escAttr(nomeEmpresa(v.empresa_compradora_id))}</td><td>${v.fazenda_destino ? escAttr(v.fazenda_destino) : '—'}</td>
+        <td style="text-align:right">${fmtKg(v.quantidade)}</td><td style="text-align:right">${v.preco_kg != null ? fmtPreco(v.preco_kg) : '—'}</td><td style="text-align:right">${formatarMoeda(v.valor)}</td>
+        <td style="white-space:nowrap">${v.observacao ? `<i class="ti ti-info-circle" title="${escAttr(v.observacao)}" style="color:var(--text-muted)"></i> ` : ''}<button class="btn btn-danger" style="padding:4px 10px" onclick="excluirVenda(${v.id})"><i class="ti ti-trash"></i></button></td>
+      </tr>`).join('');
+  renderMatrizAno();
+}
+
+function renderMatrizAno() {
+  const ano = document.getElementById('filtroAnoVendas').value || hojeISO().slice(0, 4);
+  const doAno = VENDAS.filter(v => v.data.slice(0, 4) === ano);
+  const nomes = [...new Set(doAno.map(v => v.produto))].sort();
+  const alvo = document.getElementById('matrizAnoVendas');
+  if (nomes.length === 0) { alvo.innerHTML = '<div class="empty-row" style="padding:14px;text-align:center">Nenhuma venda em ' + ano + '.</div>'; return; }
+  const celula = n => n ? formatarMoeda(n) : '<span style="color:var(--text-muted)">—</span>';
+  const porMes = (arr, m) => arr.filter(v => Number(v.data.slice(5, 7)) === m + 1).reduce((t, v) => t + Number(v.valor || 0), 0);
+  const linhas = nomes.map(nome => {
+    const vs = doAno.filter(v => v.produto === nome);
+    return `<tr><td>${escAttr(nome)}</td>${MESES_ABREV.map((_, m) => `<td style="text-align:right">${celula(porMes(vs, m))}</td>`).join('')}<td style="text-align:right;font-weight:600">${formatarMoeda(vs.reduce((t, v) => t + Number(v.valor || 0), 0))}</td></tr>`;
+  }).join('');
+  alvo.innerHTML = `<table><thead><tr><th>Produto</th>${MESES_ABREV.map(m => `<th style="text-align:right">${m}</th>`).join('')}<th style="text-align:right">Ano</th></tr></thead>
+    <tbody>${linhas}<tr style="font-weight:600"><td>Total</td>${MESES_ABREV.map((_, m) => `<td style="text-align:right">${celula(porMes(doAno, m))}</td>`).join('')}<td style="text-align:right">${formatarMoeda(doAno.reduce((t, v) => t + Number(v.valor || 0), 0))}</td></tr></tbody></table>`;
+}
+
+async function excluirVenda(id) {
+  if (!confirm('Excluir esta venda?')) return;
+  await supabaseClient.from('sal_vendas').delete().eq('id', id);
+  carregarVendas();
+}
 
 // ---------- Estoque de insumos ----------
 document.getElementById('btnAddEstoque').addEventListener('click', async () => {
