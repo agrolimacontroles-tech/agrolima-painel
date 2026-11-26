@@ -10,9 +10,9 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
   .anos-topo { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-bottom: 14px; }
-  .ano-card { text-align: left; cursor: pointer; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border, rgba(127,127,127,.3)); background: var(--bg-card, transparent); color: var(--text); font: inherit; display: flex; flex-direction: column; gap: 3px; }
-  .ano-card:hover { border-color: var(--primary, #3b82f6); }
-  .ano-card.ativo { border-color: var(--primary, #3b82f6); box-shadow: 0 0 0 2px var(--primary, #3b82f6) inset; }
+  .ano-card { --h: 210; text-align: left; cursor: pointer; padding: 12px 14px; border-radius: 10px; border: 1px solid hsla(var(--h), 55%, 55%, .35); background: hsla(var(--h), 60%, 55%, .13); color: var(--text); font: inherit; display: flex; flex-direction: column; gap: 3px; }
+  .ano-card:hover { background: hsla(var(--h), 60%, 55%, .22); }
+  .ano-card.ativo { background: hsla(var(--h), 60%, 55%, .24); border-color: hsla(var(--h), 65%, 55%, .9); box-shadow: 0 0 0 2px hsla(var(--h), 65%, 55%, .9) inset; }
   .ano-card .ano { font-size: 20px; font-weight: 700; }
   .ano-card .lin { font-size: 12.5px; color: var(--text-muted, #6b7280); }
   .ano-card .lin b { color: var(--text); }
@@ -139,11 +139,12 @@ function desenharAnos() {
   const soma = arr => arr.reduce((s, p) => s + Number(p.valor), 0);
 
   // blocos dos anos, todos em cima
-  topo.innerHTML = anos.map(ano => {
+  const MATIZES = [210, 150, 35, 280, 350, 185, 90, 320];   // uma cor suave por ano
+  topo.innerHTML = anos.map((ano, i) => {
     const ps = porAno[ano];
     const aPagar = ps.filter(p => !p.pago), pagas = ps.filter(p => p.pago), atras = aPagar.filter(p => p.vencimento < hoje);
     return `
-      <button type="button" class="ano-card ${ano === ANO_SEL ? 'ativo' : ''}" onclick="selecionarAno('${ano}')">
+      <button type="button" class="ano-card ${ano === ANO_SEL ? 'ativo' : ''}" style="--h:${MATIZES[i % MATIZES.length]}" onclick="selecionarAno('${ano}')">
         <span class="ano">${ano}</span>
         <span class="lin">Total <b>${formatarMoeda(soma(ps))}</b></span>
         <span class="lin">A pagar <b>${formatarMoeda(soma(aPagar))}</b></span>
