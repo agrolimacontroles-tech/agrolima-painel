@@ -9,14 +9,14 @@
 <link rel="stylesheet" href="style.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-  details.ano-bloco { margin-bottom: 12px; }
-  details.ano-bloco > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px; }
-  details.ano-bloco > summary::-webkit-details-marker { display: none; }
-  details.ano-bloco > summary .seta { transition: transform .15s; font-size: 18px; }
-  details.ano-bloco[open] > summary .seta { transform: rotate(90deg); }
-  details.ano-bloco > summary .ano { font-size: 20px; font-weight: 700; min-width: 56px; }
-  details.ano-bloco > summary .res { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--text-muted, #6b7280); }
-  details.ano-bloco > summary .res b { color: var(--text); }
+  .anos-topo { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .ano-card { text-align: left; cursor: pointer; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border, rgba(127,127,127,.3)); background: var(--bg-card, transparent); color: var(--text); font: inherit; display: flex; flex-direction: column; gap: 3px; }
+  .ano-card:hover { border-color: var(--primary, #3b82f6); }
+  .ano-card.ativo { border-color: var(--primary, #3b82f6); box-shadow: 0 0 0 2px var(--primary, #3b82f6) inset; }
+  .ano-card .ano { font-size: 20px; font-weight: 700; }
+  .ano-card .lin { font-size: 12.5px; color: var(--text-muted, #6b7280); }
+  .ano-card .lin b { color: var(--text); }
+  .ano-card .lin.atr, .ano-card .lin.atr b { color: var(--danger); }
   tr.mes-sep td { background: var(--bg-hover, rgba(127,127,127,.10)); font-weight: 600; font-size: 12.5px; padding: 6px 12px; }
 </style>
 </head>
@@ -41,10 +41,7 @@ document.getElementById('mainContent').innerHTML = `
 
   <div class="metrics" id="metricas"><div class="metric"><span class="spinner"></span></div></div>
 
-  <div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:10px">
-    <button class="btn btn-secondary" onclick="abrirTodosAnos(true)"><i class="ti ti-layout-list"></i> Abrir todos os anos</button>
-    <button class="btn btn-secondary" onclick="abrirTodosAnos(false)"><i class="ti ti-layout-collage"></i> Fechar todos</button>
-  </div>
+  <div id="anosTopo" class="anos-topo"></div>
   <div id="blocosAnos"><div class="card"><div class="cardb"><span class="spinner"></span></div></div></div>
 `;
 
@@ -80,7 +77,8 @@ document.getElementById('filtroStatus').addEventListener('change', carregarLista
 function nomeEmpresa(id) { return (EMPRESAS.find(e => e.id === id) || {}).nome || '—'; }
 function financiamentoPorId(id) { return FINANCIAMENTOS.find(f => f.id === id); }
 
-let ANOS_ABERTOS = null;   // anos que estão abertos (lembra ao pagar/editar uma parcela)
+let ANO_SEL;   // ano escolhido nos blocos de cima (undefined = ainda não escolheu; '' = nenhum)
+let LISTA_ATUAL = [];
 const NOMES_MES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
 function linhaParcela(p, hoje) {
@@ -99,10 +97,9 @@ function linhaParcela(p, hoje) {
     </tr>`;
 }
 
-function abrirTodosAnos(abrir) {
-  const anos = [...document.querySelectorAll('details.ano-bloco')].map(d => d.dataset.ano);
-  ANOS_ABERTOS = new Set(abrir ? anos : []);
-  document.querySelectorAll('details.ano-bloco').forEach(d => { d.open = abrir; });
+function selecionarAno(ano) {
+  ANO_SEL = (ANO_SEL === ano) ? '' : ano;     // clicar de novo no mesmo ano fecha
+  desenharAnos();
 }
 
 async function carregarLista() {
@@ -124,50 +121,57 @@ async function carregarLista() {
     <div class="metric"><div class="micon bg-info"><i class="ti ti-list"></i></div><div><div class="mlabel">Parcelas pendentes</div><div class="mval">${pendentes.length}</div></div></div>
   `;
 
-  const alvo = document.getElementById('blocosAnos');
-  if (lista.length === 0) { alvo.innerHTML = '<div class="card"><div class="cardb"><div class="empty-row" style="padding:18px;text-align:center">Nenhuma parcela encontrada.</div></div></div>'; return; }
+  LISTA_ATUAL = lista;
+  desenharAnos();
+}
 
-  // um quadro por ano (com o total do ano no cabeçalho), e dentro dele uma faixa por mês
+function desenharAnos() {
+  const hoje = hojeISO();
+  const lista = LISTA_ATUAL;
+  const topo = document.getElementById('anosTopo');
+  const alvo = document.getElementById('blocosAnos');
+  if (lista.length === 0) { topo.innerHTML = ''; alvo.innerHTML = '<div class="card"><div class="cardb"><div class="empty-row" style="padding:18px;text-align:center">Nenhuma parcela encontrada.</div></div></div>'; return; }
+
   const porAno = {};
   lista.forEach(p => { const ano = p.vencimento.slice(0, 4); (porAno[ano] = porAno[ano] || []).push(p); });
   const anos = Object.keys(porAno).sort();
-  if (ANOS_ABERTOS === null) ANOS_ABERTOS = new Set([anos.includes(String(new Date().getFullYear())) ? String(new Date().getFullYear()) : anos[0]]);
+  if (ANO_SEL === undefined || (ANO_SEL !== '' && !porAno[ANO_SEL])) ANO_SEL = anos.includes(String(new Date().getFullYear())) ? String(new Date().getFullYear()) : anos[0];
+  const soma = arr => arr.reduce((s, p) => s + Number(p.valor), 0);
 
-  alvo.innerHTML = anos.map(ano => {
+  // blocos dos anos, todos em cima
+  topo.innerHTML = anos.map(ano => {
     const ps = porAno[ano];
-    const soma = arr => arr.reduce((s, p) => s + Number(p.valor), 0);
     const aPagar = ps.filter(p => !p.pago), pagas = ps.filter(p => p.pago), atras = aPagar.filter(p => p.vencimento < hoje);
-    const porMes = {};
-    ps.forEach(p => { const m = p.vencimento.slice(5, 7); (porMes[m] = porMes[m] || []).push(p); });
-    const linhas = Object.keys(porMes).sort().map(m => {
-      const arr = porMes[m];
-      return `<tr class="mes-sep"><td colspan="8">${NOMES_MES[Number(m) - 1]}/${ano} — ${arr.length} parcela${arr.length > 1 ? 's' : ''} · ${formatarMoeda(soma(arr))}${arr.some(p => !p.pago) ? ` · a pagar ${formatarMoeda(soma(arr.filter(p => !p.pago)))}` : ' · tudo pago'}</td></tr>` + arr.map(p => linhaParcela(p, hoje)).join('');
-    }).join('');
     return `
-      <details class="card ano-bloco" data-ano="${ano}" ${ANOS_ABERTOS.has(ano) ? 'open' : ''}>
-        <summary class="cardh">
-          <i class="ti ti-chevron-right seta"></i>
-          <span class="ano">${ano}</span>
-          <span class="res">
-            <span>Total do ano <b>${formatarMoeda(soma(ps))}</b></span>
-            <span>A pagar <b>${formatarMoeda(soma(aPagar))}</b></span>
-            ${atras.length ? `<span style="color:var(--danger)">Atrasado <b style="color:var(--danger)">${formatarMoeda(soma(atras))}</b></span>` : ''}
-            ${pagas.length ? `<span>Pago <b>${formatarMoeda(soma(pagas))}</b></span>` : ''}
-            <span>${ps.length} parcela${ps.length > 1 ? 's' : ''}</span>
-          </span>
-        </summary>
-        <div class="cardb table-wrap">
-          <table>
-            <thead><tr><th>Vencimento</th><th>Empresa</th><th>Banco</th><th>Descrição</th><th style="text-align:right">#</th><th style="text-align:right">Valor</th><th>Status</th><th></th></tr></thead>
-            <tbody>${linhas}</tbody>
-          </table>
-        </div>
-      </details>`;
+      <button type="button" class="ano-card ${ano === ANO_SEL ? 'ativo' : ''}" onclick="selecionarAno('${ano}')">
+        <span class="ano">${ano}</span>
+        <span class="lin">Total <b>${formatarMoeda(soma(ps))}</b></span>
+        <span class="lin">A pagar <b>${formatarMoeda(soma(aPagar))}</b></span>
+        ${atras.length ? `<span class="lin atr">Atrasado <b>${formatarMoeda(soma(atras))}</b></span>` : ''}
+        ${pagas.length ? `<span class="lin">Pago <b>${formatarMoeda(soma(pagas))}</b></span>` : ''}
+        <span class="lin">${ps.length} parcela${ps.length > 1 ? 's' : ''}</span>
+      </button>`;
   }).join('');
 
-  alvo.querySelectorAll('details.ano-bloco').forEach(d => d.addEventListener('toggle', () => {
-    if (d.open) ANOS_ABERTOS.add(d.dataset.ano); else ANOS_ABERTOS.delete(d.dataset.ano);
-  }));
+  // parcelas só do ano escolhido, separadas por mês
+  if (!ANO_SEL) { alvo.innerHTML = '<div class="card"><div class="cardb"><div class="empty-row" style="padding:18px;text-align:center">Clique em um ano para ver as parcelas.</div></div></div>'; return; }
+  const ps = porAno[ANO_SEL];
+  const porMes = {};
+  ps.forEach(p => { const m = p.vencimento.slice(5, 7); (porMes[m] = porMes[m] || []).push(p); });
+  const linhas = Object.keys(porMes).sort().map(m => {
+    const arr = porMes[m];
+    return `<tr class="mes-sep"><td colspan="8">${NOMES_MES[Number(m) - 1]}/${ANO_SEL} — ${arr.length} parcela${arr.length > 1 ? 's' : ''} · ${formatarMoeda(soma(arr))}${arr.some(p => !p.pago) ? ` · a pagar ${formatarMoeda(soma(arr.filter(p => !p.pago)))}` : ' · tudo pago'}</td></tr>` + arr.map(p => linhaParcela(p, hoje)).join('');
+  }).join('');
+  alvo.innerHTML = `
+    <div class="card">
+      <div class="cardh">Parcelas de ${ANO_SEL}</div>
+      <div class="cardb table-wrap">
+        <table>
+          <thead><tr><th>Vencimento</th><th>Empresa</th><th>Banco</th><th>Descrição</th><th style="text-align:right">#</th><th style="text-align:right">Valor</th><th>Status</th><th></th></tr></thead>
+          <tbody>${linhas}</tbody>
+        </table>
+      </div>
+    </div>`;
 }
 
 async function marcarParcelaPaga(id) {
