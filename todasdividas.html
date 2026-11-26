@@ -17,7 +17,7 @@
   .ano-card .lin { font-size: 12.5px; color: var(--text-muted, #6b7280); }
   .ano-card .lin b { color: var(--text); }
   .ano-card .lin.atr, .ano-card .lin.atr b { color: var(--danger); }
-  tr.mes-sep td { background: var(--bg-hover, rgba(127,127,127,.10)); font-weight: 600; font-size: 12.5px; padding: 6px 12px; }
+  tr.mes-sep td { background: hsla(var(--h, 210), 65%, 50%, .38); border-top: 3px solid hsla(var(--h, 210), 70%, 55%, .9); font-weight: 600; font-size: 13.5px; padding: 9px 12px; }
 </style>
 </head>
 <body>
@@ -137,9 +137,9 @@ function desenharAnos() {
   const anos = Object.keys(porAno).sort();
   if (ANO_SEL === undefined || (ANO_SEL !== '' && !porAno[ANO_SEL])) ANO_SEL = anos.includes(String(new Date().getFullYear())) ? String(new Date().getFullYear()) : anos[0];
   const soma = arr => arr.reduce((s, p) => s + Number(p.valor), 0);
+  const MATIZES = [210, 150, 35, 280, 350, 185, 90, 320];   // uma cor suave por ano
 
   // blocos dos anos, todos em cima
-  const MATIZES = [210, 150, 35, 280, 350, 185, 90, 320];   // uma cor suave por ano
   topo.innerHTML = anos.map((ano, i) => {
     const ps = porAno[ano];
     const aPagar = ps.filter(p => !p.pago), pagas = ps.filter(p => p.pago), atras = aPagar.filter(p => p.vencimento < hoje);
@@ -164,7 +164,7 @@ function desenharAnos() {
     return `<tr class="mes-sep"><td colspan="8">${NOMES_MES[Number(m) - 1]}/${ANO_SEL} — ${arr.length} parcela${arr.length > 1 ? 's' : ''} · ${formatarMoeda(soma(arr))}${arr.some(p => !p.pago) ? ` · a pagar ${formatarMoeda(soma(arr.filter(p => !p.pago)))}` : ' · tudo pago'}</td></tr>` + arr.map(p => linhaParcela(p, hoje)).join('');
   }).join('');
   alvo.innerHTML = `
-    <div class="card">
+    <div class="card" style="--h:${MATIZES[anos.indexOf(ANO_SEL) % MATIZES.length]}">
       <div class="cardh">Parcelas de ${ANO_SEL}</div>
       <div class="cardb table-wrap">
         <table>
