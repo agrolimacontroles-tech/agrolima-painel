@@ -257,6 +257,14 @@ tr:hover td { background: var(--bg-hover); }
 .toolbar { display: flex; gap: 8px; margin-bottom: 1rem; flex-wrap: wrap; align-items: center; }
 .toolbar select, .toolbar input { font-size: 12px; }
 
+/* Campos de data e mês avulsos (filtros fora de .fgroup) seguem o tema, em vez de ficarem brancos */
+input[type="month"], input[type="date"] {
+  background: var(--bg-input); color: var(--text); border: 0.5px solid var(--border);
+  border-radius: 7px; padding: 7px 10px; font-size: 13px; font-family: inherit; color-scheme: dark;
+}
+[data-theme="light"] input[type="month"], [data-theme="light"] input[type="date"] { color-scheme: light; }
+input[type="month"]:focus, input[type="date"]:focus { outline: none; border-color: var(--accent-strong); }
+
 /* ---------- Mensagens ---------- */
 .msg { padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 1rem; display: none; }
 .msg.show { display: block; }
