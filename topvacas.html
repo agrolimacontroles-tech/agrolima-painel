@@ -109,9 +109,15 @@ document.getElementById('mainContent').innerHTML = `
           <div class="fgroup" id="campoTouro"><label>Touro / sêmen</label><select id="eTouro"><option value="">—</option></select></div>
           <div class="fgroup full"><label>Detalhe</label><input type="text" id="eDetalhe"></div>
         </div>
-        <div id="camposParto" style="display:none">
-          <div class="frow cols-3">
-            <div class="fgroup"><label>Brinco da cria</label><input type="text" id="eCriaBrinco"></div>
+        <div id="camposParto" style="display:none;border:1px solid rgba(120,150,200,.4);background:rgba(120,150,200,.08);border-radius:8px;padding:12px;margin-bottom:12px">
+          <div style="font-weight:600;margin-bottom:8px"><i class="ti ti-baby-carriage"></i> Dados da cria</div>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
+            <label style="font-weight:400"><input type="radio" name="eCriaModo" value="cadastrar" checked onchange="atualizarModoCria()"> Cadastrar a cria agora (o brinco pode ficar em branco se ela ainda não foi marcada)</label>
+            <label style="font-weight:400"><input type="radio" name="eCriaModo" value="natimorto" onchange="atualizarModoCria()"> Natimorto / não vingou (não cadastra a cria)</label>
+            <label style="font-weight:400"><input type="radio" name="eCriaModo" value="depois" onchange="atualizarModoCria()"> Cadastrar a cria depois (aparece um botão "Cadastrar cria" no histórico)</label>
+          </div>
+          <div id="camposCria" class="frow cols-3">
+            <div class="fgroup"><label>Brinco da cria (em branco = ainda não marcada)</label><input type="text" id="eCriaBrinco"></div>
             <div class="fgroup"><label>Sexo da cria</label><select id="eCriaSexo"><option value="F">Fêmea</option><option value="M">Macho</option></select></div>
             <div class="fgroup"><label>Peso ao nascer (kg)</label><input type="number" id="eCriaPeso" step="0.1"></div>
             <div class="fgroup"><label>&nbsp;</label><label style="font-weight:400"><input type="checkbox" id="eCriaColostro"> Colostro ok</label></div>
@@ -131,8 +137,8 @@ document.getElementById('mainContent').innerHTML = `
     <div class="card">
       <div class="cardh">Histórico de eventos</div>
       <div class="cardb table-wrap">
-        <table><thead><tr><th>Data</th><th>Animal</th><th>Tipo</th><th>Detalhe</th></tr></thead>
-        <tbody id="tbodyEventos"><tr class="empty-row"><td colspan="4"><span class="spinner"></span></td></tr></tbody></table>
+        <table><thead><tr><th>Data</th><th>Animal</th><th>Tipo</th><th>Detalhe</th><th></th></tr></thead>
+        <tbody id="tbodyEventos"><tr class="empty-row"><td colspan="5"><span class="spinner"></span></td></tr></tbody></table>
       </div>
     </div>
   </div>
@@ -417,7 +423,7 @@ function renderBezerras() {
     ? '<tr class="empty-row"><td colspan="8">Nenhuma bezerra/bezerro ativo.</td></tr>'
     : bezerras.map(a => `
       <tr>
-        <td><b>${a.brinco}</b></td>
+        <td>${a.brinco.startsWith('SB-') ? `<span class="badge bg-warning">sem brinco</span> <button class="btn btn-secondary" style="padding:3px 8px" onclick="marcarBrinco(${a.id})">Marcar brinco</button>` : `<b>${a.brinco}</b>`}</td>
         <td>${a.nome || '—'}</td>
         <td>${a.mae_id ? nomeAnimal(a.mae_id) : '—'}</td>
         <td>${fmtData(a.data_nascimento)}</td>
@@ -427,6 +433,15 @@ function renderBezerras() {
         <td>${a.data_desmama ? fmtData(a.data_desmama) : `<button class="btn btn-secondary" style="padding:3px 8px" onclick="marcarDesmama(${a.id})">Desmamar</button>`}</td>
       </tr>
     `).join('');
+}
+async function marcarBrinco(id) {
+  const a = animalPorId(id);
+  const novo = (prompt(`Qual o brinco que foi colocado na cria de ${a && a.mae_id ? nomeAnimal(a.mae_id) : 'mãe desconhecida'}?`) || '').trim();
+  if (!novo) return;
+  if (ANIMAIS.some(x => x.brinco === novo)) { alert(`O brinco ${novo} já existe no rebanho.`); return; }
+  const { error } = await supabaseClient.from('topvacas_animais').update({ brinco: novo }).eq('id', id);
+  if (error) { alert('Não foi possível trocar o brinco: ' + error.message); return; }
+  await carregarBase();
 }
 async function marcarB19(id) {
   await supabaseClient.from('topvacas_animais').update({ data_b19: hojeISO() }).eq('id', id);
@@ -444,6 +459,36 @@ function atualizarCamposEvento() {
   const tipo = document.getElementById('eTipo').value;
   document.getElementById('campoTouro').style.display = ['Inseminação', 'Monta natural'].includes(tipo) ? '' : 'none';
   document.getElementById('camposParto').style.display = tipo === 'Parto' ? '' : 'none';
+  atualizarModoCria();
+}
+function modoCria() { return (document.querySelector('input[name="eCriaModo"]:checked') || {}).value || 'cadastrar'; }
+function atualizarModoCria() {
+  document.getElementById('camposCria').style.display = modoCria() === 'cadastrar' ? '' : 'none';
+}
+// Brinco provisório para cria que ainda não foi marcada (SB = sem brinco); troca depois em Bezerras > "Marcar brinco".
+function brincoProvisorio(brincoMae, dataISO) {
+  const base = `SB-${brincoMae}-${dataISO.slice(5, 7)}${dataISO.slice(8, 10)}`;
+  let b = base, n = 2;
+  while (ANIMAIS.some(x => x.brinco === b)) b = `${base}-${n++}`;
+  return b;
+}
+async function criarCria({ maeId, brincoMae, data, brinco, sexo, peso, colostro, pai }) {
+  const loteCria = LOTES.find(l => l.tipo === 'cria');
+  const { data: cria, error } = await supabaseClient.from('topvacas_animais').insert({
+    brinco: brinco || brincoProvisorio(brincoMae, data),
+    sexo,
+    categoria: sexo === 'M' ? 'Bezerro' : 'Bezerra',
+    data_nascimento: data,
+    mae_id: maeId,
+    pai: pai || null,
+    lote_id: loteCria ? loteCria.id : null,
+    peso: peso || null,
+    colostro_ok: colostro,
+    situacao_reprodutiva: 'Em recria',
+  }).select().single();
+  if (error) return { erro: error.message };
+  await supabaseClient.from('topvacas_eventos').insert({ animal_id: cria.id, data, tipo: 'Nascimento', detalhe: `Filh${sexo === 'M' ? 'o' : 'a'} de ${brincoMae}` });
+  return { cria };
 }
 
 document.getElementById('btnSalvarEvento').addEventListener('click', async () => {
@@ -455,11 +500,21 @@ document.getElementById('btnSalvarEvento').addEventListener('click', async () =>
 
   const touro_id = Number(document.getElementById('eTouro').value) || null;
   const touro = touro_id ? TOUROS.find(t => t.id === touro_id) : null;
-  const detalhe = document.getElementById('eDetalhe').value.trim() || null;
+  let detalhe = document.getElementById('eDetalhe').value.trim() || null;
   const a = animalPorId(animal_id);
+
+  // Parto: confere os dados da cria ANTES de gravar qualquer coisa
+  const modo = tipo === 'Parto' ? modoCria() : null;
+  const brincoCria = tipo === 'Parto' ? document.getElementById('eCriaBrinco').value.trim() : '';
+  if (modo === 'cadastrar' && brincoCria && ANIMAIS.some(x => x.brinco === brincoCria)) {
+    msg.textContent = `O brinco ${brincoCria} já existe no rebanho. Use outro, ou deixe em branco se a cria ainda não foi marcada.`; msg.className = 'msg show error'; return;
+  }
+  if (modo === 'depois' && !confirm('Registrar o parto SEM cadastrar a cria agora?\n\nO bezerro não vai aparecer na aba Bezerras até você cadastrar pelo botão "Cadastrar cria" no histórico de eventos.')) return;
+  if (modo === 'natimorto') detalhe = 'Natimorto' + (detalhe ? ': ' + detalhe : '');
 
   await supabaseClient.from('topvacas_eventos').insert({ animal_id, data, tipo, touro_id, detalhe });
 
+  let criaCadastrada = null, criaErro = null;
   const up = {};
   if (['Inseminação', 'Monta natural'].includes(tipo)) {
     Object.assign(up, {
@@ -484,35 +539,55 @@ document.getElementById('btnSalvarEvento').addEventListener('click', async () =>
       ias_no_ciclo: 0,
     });
 
-    const brincoCria = document.getElementById('eCriaBrinco').value.trim();
-    if (brincoCria) {
-      const sexoCria = document.getElementById('eCriaSexo').value;
-      const loteCria = LOTES.find(l => l.tipo === 'cria');
-      const { data: cria } = await supabaseClient.from('topvacas_animais').insert({
-        brinco: brincoCria,
-        sexo: sexoCria,
-        categoria: sexoCria === 'M' ? 'Bezerro' : 'Bezerra',
-        data_nascimento: data,
-        mae_id: animal_id,
+    if (modo === 'cadastrar') {
+      const r = await criarCria({
+        maeId: animal_id, brincoMae: a.brinco, data, brinco: brincoCria,
+        sexo: document.getElementById('eCriaSexo').value,
+        peso: parseFloat(document.getElementById('eCriaPeso').value),
+        colostro: document.getElementById('eCriaColostro').checked,
         pai: paiCria,
-        lote_id: loteCria ? loteCria.id : null,
-        peso: parseFloat(document.getElementById('eCriaPeso').value) || null,
-        colostro_ok: document.getElementById('eCriaColostro').checked,
-        situacao_reprodutiva: 'Em recria',
-      }).select().single();
-      if (cria) await supabaseClient.from('topvacas_eventos').insert({ animal_id: cria.id, data, tipo: 'Nascimento', detalhe: `Filho${sexoCria === 'M' ? '' : 'a'} de ${a.brinco}` });
+      });
+      if (r.erro) criaErro = r.erro; else criaCadastrada = r.cria;
     }
   }
   if (Object.keys(up).length > 0) await supabaseClient.from('topvacas_animais').update(up).eq('id', animal_id);
 
-  msg.textContent = 'Evento registrado!'; msg.className = 'msg show success';
+  if (criaErro) { msg.textContent = 'Parto registrado, mas a cria NÃO foi cadastrada: ' + criaErro + ' Use "Cadastrar cria" no histórico.'; msg.className = 'msg show error'; }
+  else if (criaCadastrada) { msg.textContent = `Parto registrado! Cria cadastrada como ${criaCadastrada.brinco}${criaCadastrada.brinco.startsWith('SB-') ? ' (sem brinco: marque depois em Bezerras)' : ''}.`; msg.className = 'msg show success'; }
+  else if (modo === 'natimorto') { msg.textContent = 'Parto registrado como natimorto (sem cria).'; msg.className = 'msg show success'; }
+  else if (modo === 'depois') { msg.textContent = 'Parto registrado. Falta cadastrar a cria: use o botão no histórico.'; msg.className = 'msg show success'; }
+  else { msg.textContent = 'Evento registrado!'; msg.className = 'msg show success'; }
   document.getElementById('eDetalhe').value = '';
   document.getElementById('eCriaBrinco').value = '';
   document.getElementById('eCriaPeso').value = '';
   document.getElementById('eCriaColostro').checked = false;
+  document.querySelector('input[name="eCriaModo"][value="cadastrar"]').checked = true;
+  atualizarModoCria();
   await carregarBase();
-  setTimeout(() => { msg.textContent = ''; msg.className = 'msg'; }, 3000);
+  setTimeout(() => { msg.textContent = ''; msg.className = 'msg'; }, criaErro ? 12000 : 6000);
 });
+
+// Parto registrado sem cria (ou cuja cria falhou): cadastra depois pelo botão do histórico
+async function cadastrarCriaDoParto(eventoId) {
+  const ev = EVENTOS.find(e => e.id === eventoId);
+  const mae = ev && animalPorId(ev.animal_id);
+  if (!mae) return;
+  const brinco = prompt(`Cria do parto de ${mae.brinco} em ${fmtData(ev.data)}.\n\nBrinco da cria (deixe em branco se ainda não foi marcada):`);
+  if (brinco === null) return;
+  if (brinco.trim() && ANIMAIS.some(x => x.brinco === brinco.trim())) { alert(`O brinco ${brinco.trim()} já existe no rebanho.`); return; }
+  const sx = prompt('Sexo da cria: digite F (fêmea) ou M (macho):', 'F');
+  if (sx === null) return;
+  const sexo = sx.trim().toUpperCase() === 'M' ? 'M' : 'F';
+  const peso = parseFloat((prompt('Peso ao nascer em kg (opcional):') || '').replace(',', '.'));
+  const colostro = confirm('A cria tomou colostro? (OK = sim, Cancelar = não/não sei)');
+  const r = await criarCria({ maeId: mae.id, brincoMae: mae.brinco, data: ev.data, brinco: brinco.trim(), sexo, peso, colostro, pai: null });
+  if (r.erro) { alert('Não foi possível cadastrar a cria: ' + r.erro); return; }
+  await carregarBase();
+}
+function paridaSemCria(e) {
+  if (e.tipo !== 'Parto' || (e.detalhe || '').startsWith('Natimorto')) return false;
+  return !ANIMAIS.some(x => x.mae_id === e.animal_id && x.data_nascimento === e.data);
+}
 
 function renderReproducao() {
   const femeas = ANIMAIS.filter(a => a.ativo && a.sexo === 'F' && ['Novilha', 'Vaca'].includes(a.categoria));
@@ -530,9 +605,10 @@ function renderReproducao() {
     `).join('');
 
   document.getElementById('tbodyEventos').innerHTML = EVENTOS.length === 0
-    ? '<tr class="empty-row"><td colspan="4">Nenhum evento registrado.</td></tr>'
+    ? '<tr class="empty-row"><td colspan="5">Nenhum evento registrado.</td></tr>'
     : EVENTOS.slice(0, 100).map(e => `
-      <tr><td>${fmtData(e.data)}</td><td>${nomeAnimal(e.animal_id)}</td><td>${e.tipo}</td><td>${e.detalhe || '—'}</td></tr>
+      <tr><td>${fmtData(e.data)}</td><td>${nomeAnimal(e.animal_id)}</td><td>${e.tipo}</td><td>${e.detalhe || '—'}</td>
+        <td>${paridaSemCria(e) ? `<button class="btn btn-secondary" style="padding:3px 8px;white-space:nowrap" onclick="cadastrarCriaDoParto(${e.id})"><i class="ti ti-baby-carriage"></i> Cadastrar cria</button>` : ''}</td></tr>
     `).join('');
 }
 
