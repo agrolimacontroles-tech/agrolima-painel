@@ -910,7 +910,7 @@ async function carregarRelatorio() {
   ]);
 
   const porMaquina = new Map();
-  MAQUINAS.forEach(m => porMaquina.set(m.id, { nome: m.nome, tipo: m.tipo, horas: 0, horasMaq: 0, horasConf: 0, horasOutras: 0, receita: 0, operador: 0, combustivel: 0, manutencao: 0 }));
+  MAQUINAS.forEach(m => porMaquina.set(m.id, { nome: m.nome, tipo: m.tipo, horas: 0, horasMaq: 0, horasConf: 0, horasOutras: 0, receita: 0, operador: 0, combustivel: 0, manutencao: 0, porOperador: new Map() }));
 
   usos.forEach(u => {
     const reg = porMaquina.get(u.maquina_id);
@@ -923,6 +923,11 @@ async function carregarRelatorio() {
     else reg.horasOutras += horasDe(u);
     reg.receita += valorMaquina(u);
     reg.operador += valorOperador(u);
+    if (u.operador_id) {
+      const po = reg.porOperador.get(u.operador_id) || { valor: 0, horas: 0 };
+      po.valor += valorOperador(u); po.horas += horasDe(u);
+      reg.porOperador.set(u.operador_id, po);
+    }
   });
   abastecimentos.forEach(a => { const reg = porMaquina.get(a.maquina_id); if (reg) reg.combustivel += Number(a.valor); });
   manutencoes.forEach(m => { const reg = porMaquina.get(m.maquina_id); if (reg) reg.manutencao += Number(m.valor) || 0; });
@@ -963,6 +968,7 @@ async function carregarRelatorio() {
         ${reg.horasOutras > 0 ? `<div class="maquina-linha"><span>&nbsp;&nbsp;↳ para outras empresas</span><b>${reg.horasOutras.toFixed(1)} h</b></div>` : ''}
         <div class="maquina-linha"><span>Receita</span><b style="color:var(--success)">${formatarMoeda(reg.receita)}</b></div>
         <div class="maquina-linha"><span>Operador</span><b style="color:var(--danger)">${formatarMoeda(reg.operador)}</b></div>
+        ${[...reg.porOperador.entries()].sort((a, b) => b[1].valor - a[1].valor).map(([opId, po]) => `<div class="maquina-linha"><span>&nbsp;&nbsp;↳ ${nomeOperador(opId)} <span style="opacity:.7">(${po.horas.toFixed(1)} h)</span></span><b>${formatarMoeda(po.valor)}</b></div>`).join('')}
         <div class="maquina-linha"><span>Abastecimento</span><b style="color:var(--danger)">${formatarMoeda(reg.combustivel)}</b></div>
         <div class="maquina-linha"><span>Manutenção</span><b style="color:var(--warning)">${formatarMoeda(reg.manutencao)}</b></div>
         ${avisoManutencao}
